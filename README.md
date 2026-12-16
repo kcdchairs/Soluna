@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-macOS ships Golden Gate, Lake Tahoe and Sequoia wallpapers in several time-of-day variants, but you can only pick one and it stays put. Soluna strings them together by time: morning shot in the morning, sunset in the evening, night view after dark.
+Soluna switches the built-in Golden Gate, Lake Tahoe and Sequoia wallpapers by time of day, following sunrise and sunset where you are: morning shot in the morning, sunset in the evening, night view after dark. Don't want to follow the sun? Set the switch times yourself.
 
 ## What's in it
 
