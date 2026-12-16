@@ -4,6 +4,8 @@
 
 Soluna switches the built-in Golden Gate, Lake Tahoe and Sequoia wallpapers by time of day, following sunrise and sunset where you are: morning shot in the morning, sunset in the evening, night view after dark. Don't want to follow the sun? Set the switch times yourself.
 
+macOS 15 or later only.
+
 ## What's in it
 
 - Three system wallpaper sets: Golden Gate (Day / Sunset / Evening / Night), Lake Tahoe (Morning / Day / Evening / Night), Sequoia National Park (Sunrise / Morning / Night)
