@@ -18,7 +18,7 @@ Soluna 可以根据你所在地区的日出日落，自动切换 macOS 自带的
 
 ## 怎么用
 
-1. 在 Releases 里下载 `Soluna.dmg`，把 Soluna 拖进「应用程序」
+1. 在 Releases 里下载 DMG：M 系列芯片下 `Soluna-AppleSilicon.dmg`，Intel 芯片下 `Soluna-Intel.dmg`，把 Soluna 拖进「应用程序」
 2. 打开，选一组壁纸
 3. 还没下载的时段，点「去系统设置下载」，在系统设置 → 墙纸 → 风景里下载
 4. 下完回到 Soluna，卡片就能点了
@@ -34,7 +34,7 @@ Soluna 可以根据你所在地区的日出日落，自动切换 macOS 自带的
 chmod +x 双击构建DMG.command && ./双击构建DMG.command
 ```
 
-桌面上会生成 `Soluna.dmg`。
+桌面上会生成 Apple Silicon 和 Intel 两个 DMG。
 
 ## 系统要求
 
