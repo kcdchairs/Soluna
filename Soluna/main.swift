@@ -456,28 +456,31 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
             fromPropertyList: ["assetID": assetID], format: .binary, options: 0)) ?? Data()
         let now = Date()
 
-        func updateDesktop(_ node: inout [String: Any]) {
-            for key in Array(node.keys) {
-                if key == "Desktop", var desktop = node[key] as? [String: Any] {
-                    if var content = desktop["Content"] as? [String: Any],
-                       var choices = content["Choices"] as? [[String: Any]],
-                       !choices.isEmpty {
-                        choices[0]["Provider"] = "com.apple.wallpaper.choice.aerials"
-                        choices[0]["Configuration"] = config
-                        choices[0]["Files"] = [Any]()
-                        content["Choices"] = choices
-                        desktop["Content"] = content
-                    }
-                    desktop["LastSet"] = now
-                    desktop["LastUse"] = now
-                    node[key] = desktop
-                } else if var child = node[key] as? [String: Any] {
-                    updateDesktop(&child)
-                    node[key] = child
+        // macOS 27 当前壁纸存在 Type=linked 的 Linked 节点里（桌面+锁屏共用），
+        // 旧结构在 Desktop 节点。两个都改，Idle（单独屏保）不动。
+        func updateNode(_ node: inout [String: Any], key: String) {
+            if key == "Desktop" || key == "Linked" {
+                if var content = node["Content"] as? [String: Any],
+                   var choices = content["Choices"] as? [[String: Any]],
+                   !choices.isEmpty {
+                    choices[0]["Provider"] = "com.apple.wallpaper.choice.aerials"
+                    choices[0]["Configuration"] = config
+                    choices[0]["Files"] = [Any]()
+                    content["Choices"] = choices
+                    node["Content"] = content
+                }
+                node["LastSet"] = now
+                node["LastUse"] = now
+            }
+            for k in Array(node.keys) {
+                if k == "Idle" { continue }
+                if var child = node[k] as? [String: Any] {
+                    updateNode(&child, key: k)
+                    node[k] = child
                 }
             }
         }
-        updateDesktop(&root)
+        updateNode(&root, key: "")
 
         guard let out = try? PropertyListSerialization.data(
             fromPropertyList: root, format: .binary, options: 0) else {
@@ -491,7 +494,7 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
         // 重启壁纸服务，系统立刻加载新的动态壁纸
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
-        task.arguments = ["-9", "WallpaperAgent"]
+        task.arguments = ["-9", "WallpaperAerialsExtension", "WallpaperAgent"]
         try? task.run()
         return true
     }
