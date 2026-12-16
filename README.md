@@ -18,7 +18,7 @@ macOS 15 or later only.
 
 ## Usage
 
-1. Download `Soluna.dmg` from Releases and drag Soluna into Applications
+1. Download the DMG from Releases: `Soluna-AppleSilicon.dmg` for M-series Macs, `Soluna-Intel.dmg` for Intel Macs. Drag Soluna into Applications
 2. Open it and pick a wallpaper set
 3. For wallpapers you haven't downloaded yet, click the button to jump to System Settings → Wallpaper → Landscape and download them there
 4. Back in Soluna, the cards become clickable once the download finishes
@@ -34,7 +34,7 @@ With Xcode Command Line Tools installed:
 chmod +x 双击构建DMG.command && ./双击构建DMG.command
 ```
 
-`Soluna.dmg` will appear on your Desktop.
+Both Apple Silicon and Intel DMGs will appear on your Desktop.
 
 ## Requirements
 
