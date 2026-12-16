@@ -1,48 +1,47 @@
 #!/bin/bash
-# 双击运行：编译「Soluna.app」并打包成 DMG（放在桌面），然后打开 DMG
+# 双击运行：编译 Soluna.app 并打包 DMG（放在桌面）
+# Apple Silicon 和 Intel 分开两个 DMG：Soluna-AppleSilicon.dmg / Soluna-Intel.dmg
 set -e
 cd "$(dirname "$0")"
 
 APP_NAME="Soluna"
 BUILD_DIR="$(pwd)/build"
-APP_PATH="$BUILD_DIR/$APP_NAME.app"
-DMG_PATH="$HOME/Desktop/$APP_NAME.dmg"
-
-echo "== 构建 $APP_NAME =="
-rm -rf "$BUILD_DIR"
-mkdir -p "$APP_PATH/Contents/MacOS" "$APP_PATH/Contents/Resources"
-
-swiftc -O -parse-as-library \
-  -target arm64-apple-macos15.0 \
-  Soluna/main.swift \
-  -o "$APP_PATH/Contents/MacOS/Soluna"
-
-cp Soluna/Info.plist "$APP_PATH/Contents/Info.plist"
 
 # 图标：仓库里存的是 base64 文本，构建时还原成 PNG
 if [ ! -f Soluna/AppIcon.png ]; then
   cat Soluna/AppIcon.b64.part* | base64 -D -o Soluna/AppIcon.png
 fi
 
-# 图标：PNG -> icns
-ICONSET="$BUILD_DIR/AppIcon.iconset"
-mkdir -p "$ICONSET"
-for size in 16 32 64 128 256 512; do
-  sips -z $size $size Soluna/AppIcon.png --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
-  double=$((size * 2))
-  sips -z $double $double Soluna/AppIcon.png --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
-done
-iconutil -c icns "$ICONSET" -o "$APP_PATH/Contents/Resources/AppIcon.icns"
+build_dmg() {
+  local arch="$1" label="$2"
+  local app_path="$BUILD_DIR/$label/$APP_NAME.app"
+  local dmg_path="$HOME/Desktop/$APP_NAME-$label.dmg"
+  echo "== 构建 $label ($arch) =="
+  mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Resources"
+  swiftc -O -parse-as-library \
+    -target "$arch-apple-macos15.0" \
+    Soluna/main.swift \
+    -o "$app_path/Contents/MacOS/Soluna"
+  cp Soluna/Info.plist "$app_path/Contents/Info.plist"
+  local iconset="$BUILD_DIR/$label/AppIcon.iconset"
+  mkdir -p "$iconset"
+  for size in 16 32 64 128 256 512; do
+    sips -z $size $size Soluna/AppIcon.png --out "$iconset/icon_${size}x${size}.png" >/dev/null
+    double=$((size * 2))
+    sips -z $double $double Soluna/AppIcon.png --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+  done
+  iconutil -c icns "$iconset" -o "$app_path/Contents/Resources/AppIcon.icns"
+  codesign --force --deep --sign - "$app_path" 2>/dev/null || true
+  local stage="$BUILD_DIR/$label/dmg"
+  mkdir -p "$stage"
+  cp -R "$app_path" "$stage/"
+  ln -s /Applications "$stage/Applications"
+  rm -f "$dmg_path"
+  hdiutil create -volname "$APP_NAME" -srcfolder "$stage" -ov -format UDZO "$dmg_path" >/dev/null
+  echo "完成：$dmg_path"
+}
 
-codesign --force --deep --sign - "$APP_PATH" 2>/dev/null || true
-
-echo "== 打包 DMG =="
-DMG_STAGE="$BUILD_DIR/dmg"
-mkdir -p "$DMG_STAGE"
-cp -R "$APP_PATH" "$DMG_STAGE/"
-ln -s /Applications "$DMG_STAGE/Applications"
-rm -f "$DMG_PATH"
-hdiutil create -volname "$APP_NAME" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH" >/dev/null
-
-echo "完成：$DMG_PATH"
-[ -z "$CI" ] && open "$DMG_PATH" || true
+rm -rf "$BUILD_DIR"
+build_dmg arm64 AppleSilicon
+build_dmg x86_64 Intel
+[ -z "$CI" ] && open "$HOME/Desktop/$APP_NAME-AppleSilicon.dmg" || true
