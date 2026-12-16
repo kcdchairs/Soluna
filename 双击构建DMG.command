@@ -20,8 +20,8 @@ swiftc -O -parse-as-library \
 cp Soluna/Info.plist "$APP_PATH/Contents/Info.plist"
 
 # 图标：仓库里存的是 base64 文本，构建时还原成 PNG
-if [ ! -f Soluna/AppIcon.png ] && [ -f Soluna/AppIcon.png.b64 ]; then
-  base64 -D -i Soluna/AppIcon.png.b64 -o Soluna/AppIcon.png
+if [ ! -f Soluna/AppIcon.png ]; then
+  cat Soluna/AppIcon.b64.part* | base64 -D -o Soluna/AppIcon.png
 fi
 
 # 图标：PNG -> icns
