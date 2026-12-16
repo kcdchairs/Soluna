@@ -39,6 +39,7 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var collections: [WallpaperCollection] = []
     @Published var assets: [AerialAsset] = []
     @Published var selectedCollectionID: String = "golden-gate"
+    @Published var activeCollectionID: String = "golden-gate"
     @Published var isEnabled: Bool = false
     @Published var followSun: Bool = false
     @Published var currentSlotName: String = "—"
@@ -72,6 +73,7 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
         isEnabled = UserDefaults.standard.bool(forKey: "enabled")
         followSun = UserDefaults.standard.bool(forKey: "followSun")
         selectedCollectionID = UserDefaults.standard.string(forKey: "selectedCollection") ?? "golden-gate"
+        activeCollectionID = UserDefaults.standard.string(forKey: "activeCollection") ?? selectedCollectionID
         if followSun { requestLocation() }
         observeWake()
         autoCheckUpdate = UserDefaults.standard.object(forKey: "autoCheckUpdate") as? Bool ?? true
@@ -156,10 +158,14 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
             try? data.write(to: storeURL)
         }
         UserDefaults.standard.set(selectedCollectionID, forKey: "selectedCollection")
+        UserDefaults.standard.set(activeCollectionID, forKey: "activeCollection")
     }
 
     var selectedCollection: WallpaperCollection {
         collections.first(where: { $0.id == selectedCollectionID }) ?? collections[0]
+    }
+    var activeCollection: WallpaperCollection {
+        collections.first(where: { $0.id == activeCollectionID }) ?? collections[0]
     }
 
     // MARK: 读取系统壁纸目录
@@ -360,7 +366,7 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
     }
 
     func currentSlot() -> (collection: WallpaperCollection, slot: TimeSlot, index: Int) {
-        let collection = selectedCollection
+        let collection = activeCollection
         let now = Calendar.current.dateComponents([.hour, .minute], from: Date())
         let nowMinutes = (now.hour ?? 0) * 60 + (now.minute ?? 0)
         if followSun, coordinate != nil {
@@ -485,7 +491,7 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
         // 重启壁纸服务，系统立刻加载新的动态壁纸
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
-        task.arguments = ["WallpaperAgent"]
+        task.arguments = ["-9", "WallpaperAgent"]
         try? task.run()
         return true
     }
@@ -654,6 +660,13 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
     }
 
     func selectCollection(_ id: String) {
+        // 只浏览这一组，不动壁纸；真正启用要点「使用这一组」
+        selectedCollectionID = id
+        save()
+    }
+
+    func activateCollection(_ id: String) {
+        activeCollectionID = id
         selectedCollectionID = id
         save()
         lastAppliedKey = ""
@@ -909,6 +922,12 @@ struct ContentView: View {
                 VStack(spacing: 16) {
                     header
                     collectionPicker
+                    if manager.selectedCollectionID != manager.activeCollectionID {
+                        Button("使用这一组自动切换") {
+                            manager.activateCollection(manager.selectedCollectionID)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
                     slotsGrid
                     controls
                 }
@@ -959,7 +978,7 @@ struct ContentView: View {
                     HStack {
                         Image(systemName: collection.id == "golden-gate" ? "water.waves" : "mountain.2.fill")
                         Text(collection.name).font(.headline)
-                        if manager.selectedCollectionID == collection.id {
+                        if manager.activeCollectionID == collection.id {
                             Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
                         }
                     }
@@ -997,7 +1016,7 @@ struct ContentView: View {
     }
 
     private func slotCard(collection: WallpaperCollection, slot: TimeSlot, index: Int) -> some View {
-        let isCurrent = manager.currentSlot().slot.id == slot.id
+        let isCurrent = manager.activeCollectionID == collection.id && manager.currentSlot().slot.id == slot.id
         return VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .bottomLeading) {
                 if let preview = manager.previewURL(for: slot),
