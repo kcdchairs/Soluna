@@ -316,13 +316,12 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
             statusMessage = "「\(collection.name)\(slot.name)」还没下载，先去系统设置里下载"
             return
         }
-        extractFrame(video: video, asset: asset) { [weak self] frame in
-            guard let self, let frame else { return }
-            for screen in NSScreen.screens {
-                try? NSWorkspace.shared.setDesktopImageURL(frame, for: screen, options: [:])
-            }
-            self.currentSlotName = "\(collection.name) · \(slot.name)"
-            self.statusMessage = "已设为壁纸：「\(collection.name) · \(slot.name)」"
+        _ = video
+        if setAerialWallpaper(assetID: asset.id) {
+            currentSlotName = "\(collection.name) · \(slot.name)"
+            statusMessage = "已设为动态壁纸：「\(collection.name) · \(slot.name)」"
+        } else {
+            statusMessage = "动态壁纸设置失败"
         }
     }
 
@@ -424,22 +423,71 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
             return
         }
         lastAppliedKey = key
-        // 从视频抽一帧做静态壁纸（系统航拍的画面本身）
-        extractFrame(video: video, asset: asset) { [weak self] frame in
-            guard let self, let frame else {
-                self?.statusMessage = "抽帧失败"
-                return
-            }
-            var ok = true
-            for screen in NSScreen.screens {
-                do { try NSWorkspace.shared.setDesktopImageURL(frame, for: screen, options: [:]) }
-                catch { ok = false }
-            }
-            let f = DateFormatter(); f.dateFormat = "HH:mm"
-            self.statusMessage = ok
-                ? "已切换到系统壁纸「\(collection.name) · \(slot.name)」· \(f.string(from: Date()))"
-                : "壁纸切换失败"
+        _ = video
+        // 调用系统官方动态壁纸（航拍），不是抽帧图片
+        let ok = setAerialWallpaper(assetID: asset.id)
+        let f = DateFormatter(); f.dateFormat = "HH:mm"
+        statusMessage = ok
+            ? "已切换到动态壁纸「\(collection.name) · \(slot.name)」· \(f.string(from: Date()))"
+            : "壁纸切换失败"
+    }
+
+
+    /// 把系统壁纸设为官方航拍动态壁纸：
+    /// 写 ~/Library/Application Support/com.apple.wallpaper/Store/Index.plist，
+    /// Desktop 的 Provider 改为 com.apple.wallpaper.choice.aerials，Configuration 里放 assetID，
+    /// 然后重启 WallpaperAgent 让系统重新加载。格式与系统设置里手动选择时一致。
+    @discardableResult
+    func setAerialWallpaper(assetID: String) -> Bool {
+        let storeURL = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/com.apple.wallpaper/Store/Index.plist")
+        guard let data = try? Data(contentsOf: storeURL),
+              var root = (try? PropertyListSerialization.propertyList(
+                from: data, options: [], format: nil)) as? [String: Any] else {
+            return false
         }
+        let config = (try? PropertyListSerialization.data(
+            fromPropertyList: ["assetID": assetID], format: .binary, options: 0)) ?? Data()
+        let now = Date()
+
+        func updateDesktop(_ node: inout [String: Any]) {
+            for key in Array(node.keys) {
+                if key == "Desktop", var desktop = node[key] as? [String: Any] {
+                    if var content = desktop["Content"] as? [String: Any],
+                       var choices = content["Choices"] as? [[String: Any]],
+                       !choices.isEmpty {
+                        choices[0]["Provider"] = "com.apple.wallpaper.choice.aerials"
+                        choices[0]["Configuration"] = config
+                        choices[0]["Files"] = [Any]()
+                        content["Choices"] = choices
+                        desktop["Content"] = content
+                    }
+                    desktop["LastSet"] = now
+                    desktop["LastUse"] = now
+                    node[key] = desktop
+                } else if var child = node[key] as? [String: Any] {
+                    updateDesktop(&child)
+                    node[key] = child
+                }
+            }
+        }
+        updateDesktop(&root)
+
+        guard let out = try? PropertyListSerialization.data(
+            fromPropertyList: root, format: .binary, options: 0) else {
+            return false
+        }
+        do {
+            try out.write(to: storeURL, options: .atomic)
+        } catch {
+            return false
+        }
+        // 重启壁纸服务，系统立刻加载新的动态壁纸
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
+        task.arguments = ["WallpaperAgent"]
+        try? task.run()
+        return true
     }
 
     private func extractFrame(video: URL, asset: AerialAsset, completion: @escaping (URL?) -> Void) {
