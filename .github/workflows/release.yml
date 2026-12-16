@@ -1,0 +1,28 @@
+name: Build and Release Soluna
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Soluna.app and DMG
+        run: |
+          chmod +x 双击构建DMG.command
+          ./双击构建DMG.command || true
+          cp "$HOME/Desktop/Soluna.dmg" ./Soluna.dmg
+          ls -lh Soluna.dmg
+
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Soluna.dmg
+          generate_release_notes: true
