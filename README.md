@@ -2,45 +2,43 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-Automatically switch macOS system wallpapers by time of day.
+macOS ships Golden Gate, Lake Tahoe and Sequoia wallpapers in several time-of-day variants, but you can only pick one and it stays put. Soluna strings them together by time: morning shot in the morning, sunset in the evening, night view after dark.
 
-Sol (sun) + Luna (moon) = Soluna.
+## What's in it
 
-## Features
-
-- **Three system wallpaper sets**: Golden Gate (Day / Sunset / Evening / Night), Lake Tahoe (Morning / Day / Evening / Night), Sequoia National Park (Sunrise / Morning / Night)
-- Uses the original wallpapers from System Settings → Wallpaper → Landscape, not generated images
-- Freely set the start and end time for each wallpaper
-- Follow local sunrise and sunset
-- Wakes up to the current time slot after sleep or shutdown (with launch at login)
-- Liquid Glass interface (official macOS 26+ Liquid Glass)
-- Automatic and manual update checks (GitHub Releases)
+- Three system wallpaper sets: Golden Gate (Day / Sunset / Evening / Night), Lake Tahoe (Morning / Day / Evening / Night), Sequoia National Park (Sunrise / Morning / Night)
+- Uses the original wallpapers from System Settings, not generated images
+- Set the start and end time of each wallpaper yourself
+- Or skip fixed times and follow local sunrise and sunset
+- After sleep or shutdown, it catches up to the current time slot on wake (needs launch at login)
+- Liquid Glass interface on macOS 26+, standard material on macOS 15
+- Update reminders, plus manual update check
 
 ## Usage
 
 1. Download `Soluna.dmg` from Releases and drag Soluna into Applications
-2. Open Soluna and pick a wallpaper set
-3. For wallpapers not yet downloaded, click "去系统设置下载" and download them in System Settings → Wallpaper → Landscape
-4. Back in Soluna, downloaded cards become clickable automatically
-5. Turn on auto-switch and launch at login
+2. Open it and pick a wallpaper set
+3. For wallpapers you haven't downloaded yet, click the button to jump to System Settings → Wallpaper → Landscape and download them there
+4. Back in Soluna, the cards become clickable once the download finishes
+5. Turn on auto-switch and launch at login, then forget about it
 
-First launch: if macOS blocks the app, right-click Soluna → Open, or allow it in System Settings → Privacy & Security.
+First launch blocked by macOS? Right-click Soluna → Open, or allow it in System Settings → Privacy & Security.
 
-## Build from source
+## Build it yourself
 
-Requires Xcode Command Line Tools:
+With Xcode Command Line Tools installed:
 
 ```bash
 chmod +x 双击构建DMG.command && ./双击构建DMG.command
 ```
 
-`Soluna.dmg` will be created on your Desktop.
+`Soluna.dmg` will appear on your Desktop.
 
 ## Requirements
 
-macOS 15 / 26 / 27 (Liquid Glass on macOS 26 and 27; macOS 15 falls back to standard material).
+macOS 15 / 26 / 27.
 
 ## Notes
 
-- Wallpaper files come from macOS built-in aerial wallpapers, copyright Apple. This project does not redistribute wallpaper files.
-- Free and open source. Issues welcome.
+- The wallpapers belong to Apple. This project doesn't bundle or redistribute them.
+- Free. Issues welcome.
