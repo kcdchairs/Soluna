@@ -77,6 +77,8 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
         if followSun { requestLocation() }
         observeWake()
         autoCheckUpdate = UserDefaults.standard.object(forKey: "autoCheckUpdate") as? Bool ?? true
+        hideDockIcon = UserDefaults.standard.bool(forKey: "hideDockIcon")
+        applyDockIconVisibility()
         if autoCheckUpdate {
             let last = UserDefaults.standard.double(forKey: "lastUpdateCheck")
             if Date().timeIntervalSince1970 - last > 24 * 3600 {
@@ -443,6 +445,28 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
     /// 写 ~/Library/Application Support/com.apple.wallpaper/Store/Index.plist，
     /// Desktop 的 Provider 改为 com.apple.wallpaper.choice.aerials，Configuration 里放 assetID，
     /// 然后重启 WallpaperAgent 让系统重新加载。格式与系统设置里手动选择时一致。
+    private func currentAerialAssetID(in root: [String: Any]) -> String? {
+        // 优先读 Linked 节点（macOS 27 当前壁纸），找不到再读 Desktop
+        func find(_ node: [String: Any], key: String) -> String? {
+            if key == "Linked" || key == "Desktop",
+               let content = node["Content"] as? [String: Any],
+               let choices = content["Choices"] as? [[String: Any]],
+               let first = choices.first,
+               first["Provider"] as? String == "com.apple.wallpaper.choice.aerials",
+               let cfg = first["Configuration"] as? Data,
+               let dict = (try? PropertyListSerialization.propertyList(from: cfg, options: [], format: nil)) as? [String: Any] {
+                return dict["assetID"] as? String
+            }
+            for (k, v) in node where k != "Idle" {
+                if let child = v as? [String: Any], let found = find(child, key: k) {
+                    return found
+                }
+            }
+            return nil
+        }
+        return find(root, key: "")
+    }
+
     @discardableResult
     func setAerialWallpaper(assetID: String) -> Bool {
         let storeURL = FileManager.default.homeDirectoryForCurrentUser
@@ -452,6 +476,8 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 from: data, options: [], format: nil)) as? [String: Any] else {
             return false
         }
+        // 已经是目标壁纸就什么都不做：唤醒时避免重启壁纸服务造成桌面变灰等待
+        if currentAerialAssetID(in: root) == assetID { return true }
         let config = (try? PropertyListSerialization.data(
             fromPropertyList: ["assetID": assetID], format: .binary, options: 0)) ?? Data()
         let now = Date()
@@ -494,7 +520,7 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
         // 重启壁纸服务，系统立刻加载新的动态壁纸
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
-        task.arguments = ["-9", "WallpaperAerialsExtension", "WallpaperAgent"]
+        task.arguments = ["WallpaperAgent"]
         try? task.run()
         return true
     }
@@ -528,6 +554,10 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
 
     private func observeWake() {
         let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(forName: NSWorkspace.willSleepNotification,
+                           object: nil, queue: .main) { [weak self] _ in
+            self?.handleSleep()
+        }
         center.addObserver(forName: NSWorkspace.didWakeNotification,
                            object: nil, queue: .main) { [weak self] _ in
             self?.handleWake()
@@ -536,18 +566,27 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
                            object: nil, queue: .main) { [weak self] _ in
             self?.handleWake()
         }
-        DistributedNotificationCenter.default().addObserver(
-            forName: Notification.Name("com.apple.screenIsUnlocked"),
-            object: nil, queue: .main) { [weak self] _ in
-            self?.handleWake()
-        }
+        // 不监听解锁：唤醒时在锁屏界面后面就完成切换，解锁后直接是新壁纸，
+        // 避免解锁后再重启壁纸服务让桌面变灰等待
+    }
+
+    private var slotKeyAtSleep: String = ""
+
+    private func handleSleep() {
+        // 记下合盖时的时段，唤醒时对比：没跨时段就不切换、不重启壁纸服务
+        let (collection, slot, _) = currentSlot()
+        slotKeyAtSleep = "\(collection.id)-\(slot.id)"
     }
 
     private func handleWake() {
-        // 合盖/休眠期间定时器不走，唤醒后立刻按当前时间重新判断时段
-        lastAppliedKey = ""
         refreshCurrentName()
-        if isEnabled { applyCurrent(force: true) }
+        guard isEnabled else { return }
+        let (collection, slot, _) = currentSlot()
+        let key = "\(collection.id)-\(slot.id)"
+        // 合盖期间没跨过壁纸时段：壁纸本来就是对的，什么都不做，用户无感
+        guard key != slotKeyAtSleep else { return }
+        lastAppliedKey = ""
+        applyCurrent(force: true)
     }
 
     // MARK: 开机自动启动
@@ -583,6 +622,7 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
     static let githubRepo = "kcdchairs/Soluna"
 
     @Published var autoCheckUpdate: Bool = true
+    @Published var hideDockIcon: Bool = false
     @Published var updateMessage: String = ""
     @Published var latestVersion: String? = nil
     @Published var latestReleaseURL: URL? = nil
@@ -596,6 +636,18 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
         autoCheckUpdate = on
         UserDefaults.standard.set(on, forKey: "autoCheckUpdate")
         if on { checkForUpdates(manual: false) }
+    }
+
+    func setHideDockIcon(_ on: Bool) {
+        hideDockIcon = on
+        UserDefaults.standard.set(on, forKey: "hideDockIcon")
+        applyDockIconVisibility()
+        statusMessage = on ? "已隐藏 Dock 图标，Soluna 在菜单栏后台运行" : "已在 Dock 显示 Soluna 图标"
+    }
+
+    private func applyDockIconVisibility() {
+        // accessory = 不在 Dock 显示、只留菜单栏，后台自动切换照常运行
+        NSApp.setActivationPolicy(hideDockIcon ? .accessory : .regular)
     }
 
     func checkForUpdates(manual: Bool) {
@@ -738,11 +790,8 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
         let sun = SolarCalculator.sunTimes(date: Date(), coordinate: loc.coordinate)
         sunriseText = SolarCalculator.format(sun.sunrise)
         sunsetText = SolarCalculator.format(sun.sunset)
-        CLGeocoder().reverseGeocodeLocation(loc) { [weak self] placemarks, _ in
-            if let p = placemarks?.first {
-                self?.locationName = [p.locality, p.administrativeArea].compactMap { $0 }.joined(separator: " ")
-            }
-        }
+        // 位置只在本机算日出日落，不反查地名、不上传、不保存坐标
+        locationName = "已定位（本机计算）"
         lastAppliedKey = ""
         refreshCurrentName()
         if isEnabled { applyCurrent(force: true) }
@@ -1158,6 +1207,15 @@ struct ContentView: View {
                 }
             }
             .toggleStyle(.switch)
+            Toggle(isOn: Binding(
+                get: { manager.hideDockIcon },
+                set: { manager.setHideDockIcon($0) })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("隐藏 Dock 图标").foregroundStyle(.white).font(.subheadline.bold())
+                    Text("只留菜单栏，后台继续自动切换").font(.caption).foregroundStyle(.white.opacity(0.7))
+                }
+            }
+            .toggleStyle(.switch)
             Spacer()
             if manager.checkingUpdate {
                 ProgressView().controlSize(.small)
@@ -1193,6 +1251,9 @@ struct MenuBarView: View {
         }
         Button("立即切换到当前时段") { manager.applyCurrent(force: true) }
         Divider()
+        Button(manager.hideDockIcon ? "在 Dock 显示图标" : "隐藏 Dock 图标") {
+            manager.setHideDockIcon(!manager.hideDockIcon)
+        }
         Button("打开设置…") {
             openWindow(id: "main")
             NSApp.activate(ignoringOtherApps: true)
