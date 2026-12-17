@@ -512,6 +512,11 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
             fromPropertyList: root, format: .binary, options: 0) else {
             return false
         }
+        // 写之前先备份一份，系统升级或写坏时能恢复
+        let backupURL = storeURL.appendingPathExtension("soluna.bak")
+        if !FileManager.default.fileExists(atPath: backupURL.path) {
+            try? FileManager.default.copyItem(at: storeURL, to: backupURL)
+        }
         do {
             try out.write(to: storeURL, options: .atomic)
         } catch {
