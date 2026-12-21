@@ -16,22 +16,6 @@ struct AerialAsset: Identifiable {
     var videoURL: URL?      // 已下载到系统目录的视频
 }
 
-struct TimeSlot: Codable, Identifiable {
-    var id: String
-    var name: String        // 白天 / 夕阳 / 晚上 / 夜景
-    var shotID: String      // 系统壁纸 shotID，精确匹配用
-    var assetKeywords: [String]
-    var hour: Int
-    var minute: Int
-    var endHour: Int = 0
-    var endMinute: Int = 0
-}
-
-struct WallpaperCollection: Codable, Identifiable {
-    var id: String
-    var name: String
-    var slots: [TimeSlot]
-}
 
 // MARK: - 管理器
 
@@ -48,6 +32,12 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var sunriseText: String = "—"
     @Published var sunsetText: String = "—"
 
+    private let defaults: UserDefaults
+    private let sandbox: URL?
+    let wallpaper: WallpaperStore
+    @Published var now = Date()
+    @Published var currentID: String?
+    @Published var backupMessage = ""
     private var timer: Timer?
     private var lastAppliedKey: String = ""
     private let locationManager = CLLocationManager()
@@ -58,6 +48,7 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
             .appendingPathComponent("Library/Application Support/com.apple.wallpaper/aerials")
     }
     private var appDir: URL {
+        if let sandbox { return sandbox }
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Soluna", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -65,31 +56,36 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
     }
     private var storeURL: URL { appDir.appendingPathComponent("collections.json") }
 
-    override init() {
+    init(defaults: UserDefaults = .standard, sandbox: URL? = nil) {
+        self.defaults = defaults
+        self.sandbox = sandbox
+        let folder = sandbox ?? FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/com.apple.wallpaper/Store")
+        wallpaper = WallpaperStore(url: folder.appendingPathComponent("Index.plist"))
         super.init()
-        locationManager.delegate = self
+        selectedCollectionID = defaults.string(forKey: "selectedCollection") ?? "golden-gate"
+        activeCollectionID = defaults.string(forKey: "activeCollection") ?? selectedCollectionID
         loadCollections()
+        isEnabled = defaults.bool(forKey: "enabled")
+        followSun = defaults.bool(forKey: "followSun")
+        autoCheckUpdate = defaults.object(forKey: "autoCheckUpdate") as? Bool ?? true
+        hideDockIcon = defaults.bool(forKey: "hideDockIcon")
         loadAssets()
-        isEnabled = UserDefaults.standard.bool(forKey: "enabled")
-        followSun = UserDefaults.standard.bool(forKey: "followSun")
-        selectedCollectionID = UserDefaults.standard.string(forKey: "selectedCollection") ?? "golden-gate"
-        activeCollectionID = UserDefaults.standard.string(forKey: "activeCollection") ?? selectedCollectionID
+        refreshCurrentName()
+        guard sandbox == nil else { return }
+        locationManager.delegate = self
         if followSun { requestLocation() }
         observeWake()
-        autoCheckUpdate = UserDefaults.standard.object(forKey: "autoCheckUpdate") as? Bool ?? true
-        hideDockIcon = UserDefaults.standard.bool(forKey: "hideDockIcon")
         applyDockIconVisibility()
-        if autoCheckUpdate {
-            let last = UserDefaults.standard.double(forKey: "lastUpdateCheck")
-            if Date().timeIntervalSince1970 - last > 24 * 3600 {
-                UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "lastUpdateCheck")
-                checkForUpdates(manual: false)
-            }
-        }
+        checkIfDue()
         refreshLaunchAtLogin()
         startTimer()
-        refreshCurrentName()
         if isEnabled { applyCurrent(force: true) }
+    }
+
+    private func checkIfDue() {
+        guard autoCheckUpdate, Date().timeIntervalSince1970 - defaults.double(forKey:"lastUpdateCheck") >= 86400 else { return }
+        checkForUpdates(manual:false)
     }
 
     // MARK: 默认分组（系统壁纸：金门大桥 / 太浩湖）
@@ -144,23 +140,21 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     guard let sid = savedSlot["id"] as? String,
                           let si = result[ci].slots.firstIndex(where: { $0.id == sid })
                     else { continue }
-                    if let hour = savedSlot["hour"] as? Int { result[ci].slots[si].hour = hour }
-                    if let minute = savedSlot["minute"] as? Int { result[ci].slots[si].minute = minute }
-                    if let eh = savedSlot["endHour"] as? Int { result[ci].slots[si].endHour = eh }
-                    if let em = savedSlot["endMinute"] as? Int { result[ci].slots[si].endMinute = em }
+                    if let hour = savedSlot["hour"] as? Int, (0..<24).contains(hour) { result[ci].slots[si].hour = hour }
+                    if let minute = savedSlot["minute"] as? Int, (0..<60).contains(minute) { result[ci].slots[si].minute = minute }
+                    if let eh = savedSlot["endHour"] as? Int, (0..<24).contains(eh) { result[ci].slots[si].endHour = eh }
+                    if let em = savedSlot["endMinute"] as? Int, (0..<60).contains(em) { result[ci].slots[si].endMinute = em }
                 }
             }
         }
         collections = result
-        save()
+        if !result.contains(where: { $0.id == activeCollectionID }) { activeCollectionID = result[0].id }
+        if !result.contains(where: { $0.id == selectedCollectionID }) { selectedCollectionID = activeCollectionID }
     }
 
-    func save() {
-        if let data = try? JSONEncoder().encode(collections) {
-            try? data.write(to: storeURL)
-        }
-        UserDefaults.standard.set(selectedCollectionID, forKey: "selectedCollection")
-        UserDefaults.standard.set(activeCollectionID, forKey: "activeCollection")
+    private func saveSelection() {
+        defaults.set(selectedCollectionID, forKey: "selectedCollection")
+        defaults.set(activeCollectionID, forKey: "activeCollection")
     }
 
     var selectedCollection: WallpaperCollection {
@@ -263,7 +257,7 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
 
     func isDownloaded(_ slot: TimeSlot) -> Bool {
         guard let asset = asset(for: slot) else { return false }
-        return asset.videoURL != nil || localVideoURL(asset).map {
+        return (asset.videoURL.map { FileManager.default.fileExists(atPath:$0.path) } ?? false) || localVideoURL(asset).map {
             FileManager.default.fileExists(atPath: $0.path)
         } ?? false
     }
@@ -311,33 +305,18 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
         }
     }
 
-    /// 点击已下载的卡片：立即把这张设为壁纸
     func applySlot(collection: WallpaperCollection, slot: TimeSlot) {
-        guard let asset = asset(for: slot) else {
-            statusMessage = "系统目录里没找到「\(collection.name)\(slot.name)」"
-            return
-        }
-        let video = asset.videoURL ?? localVideoURL(asset).flatMap {
-            FileManager.default.fileExists(atPath: $0.path) ? $0 : nil
-        }
-        guard let video else {
-            statusMessage = "「\(collection.name)\(slot.name)」还没下载，先去系统设置里下载"
-            return
-        }
-        _ = video
-        if setAerialWallpaper(assetID: asset.id) {
-            currentSlotName = "\(collection.name) · \(slot.name)"
-            statusMessage = "已设为动态壁纸：「\(collection.name) · \(slot.name)」"
-        } else {
-            statusMessage = "动态壁纸设置失败"
+        if apply(collection, slot) {
+            setEnabled(false)
+            statusMessage = "已手动设为壁纸，自动切换已暂停。"
         }
     }
 
     // MARK: 时段判断
 
-    func effectiveMinutes(for slot: TimeSlot, index: Int, collectionID: String = "golden-gate") -> Int {
+    func effectiveMinutes(for slot: TimeSlot, index: Int, collectionID: String, date: Date) -> Int {
         if followSun, let coord = coordinate {
-            let sun = SolarCalculator.sunTimes(date: Date(), coordinate: coord)
+            let sun = SolarCalculator.sunTimes(date: date, coordinate: coord)
             if collectionID == "sequoia" {
                 // 红杉三张：日出(日出) / 清晨(日出+3h) / 夜晚(日落+1.5h)
                 switch index {
@@ -367,167 +346,102 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
         return slot.hour * 60 + slot.minute
     }
 
+    func plan(for collection: WallpaperCollection, on date: Date) -> DayPlan {
+        guard followSun, coordinate != nil else { return DayPlan(slots: collection.slots) }
+        return DayPlan(starts: collection.slots.enumerated().map {
+            effectiveMinutes(for: $0.element, index: $0.offset, collectionID: collection.id, date: date)
+        })
+    }
+
+    var minute: Int {
+        let c = Calendar.current
+        return c.component(.hour, from: now) * 60 + c.component(.minute, from: now)
+    }
+
     func currentSlot() -> (collection: WallpaperCollection, slot: TimeSlot, index: Int) {
-        let collection = activeCollection
-        let now = Calendar.current.dateComponents([.hour, .minute], from: Date())
-        let nowMinutes = (now.hour ?? 0) * 60 + (now.minute ?? 0)
-        if followSun, coordinate != nil {
-            // 跟随日出日落：按太阳时间排序判断
-            let timed = collection.slots.enumerated()
-                .map { (index: $0.offset,
-                        start: effectiveMinutes(for: $0.element, index: $0.offset,
-                                                collectionID: collection.id)) }
-                .sorted { $0.start < $1.start }
-            var chosen = timed.last?.index ?? 0
-            for entry in timed where nowMinutes >= entry.start {
-                chosen = entry.index
+        let group = activeCollection
+        let i = plan(for: group, on: now).index(at: minute)
+        return (group, group.slots[i], i)
+    }
+
+    var nextChange: String {
+        guard isEnabled else { return "已暂停，恢复后按计划切换" }
+        let cal = Calendar.current
+        let group = activeCollection
+        let tomorrow = cal.date(byAdding: .day, value:1, to:now) ?? now
+        guard let next = plan(for:group, on:now).next(after:minute, tomorrow:plan(for:group, on:tomorrow)) else {
+            return "暂无下一时段"
+        }
+        let time = next.minute % 1440
+        let day = next.minute >= 1440 ? tomorrow : now
+        let target = cal.date(bySettingHour: time / 60, minute: time % 60, second: 0, of: day) ?? day
+        let left = max(1, Int(ceil(target.timeIntervalSince(now) / 60)))
+        let remaining = left >= 60 ? "\(left / 60) 小时 \(left % 60) 分钟" : "\(left) 分钟"
+        return "\(remaining)后  ·  \(SolarCalculator.format(time)) \(group.slots[next.index].name)"
+    }
+
+    func refreshCurrentName() {
+        currentID = wallpaper.currentID
+        for group in collections {
+            if let slot = group.slots.first(where: { asset(for:$0)?.id == currentID && currentID != nil }) {
+                currentSlotName = "\(group.name) · \(slot.name)"
+                return
             }
-            return (collection, collection.slots[chosen], chosen)
         }
-        // 自定义时间段：每张壁纸按自己设的开始-结束区间出现，支持跨夜
-        for (i, slot) in collection.slots.enumerated() {
-            let start = slot.hour * 60 + slot.minute
-            let end = slot.endHour * 60 + slot.endMinute
-            let inside = start <= end
-                ? (nowMinutes >= start && nowMinutes < end)
-                : (nowMinutes >= start || nowMinutes < end)
-            if inside { return (collection, slot, i) }
-        }
-        // 不在任何区间（用户设的时间有空档）：用最近一个已开始的时段
-        let timed = collection.slots.enumerated()
-            .map { (index: $0.offset, start: $0.element.hour * 60 + $0.element.minute) }
-            .sorted { $0.start < $1.start }
-        var chosen = timed.last?.index ?? 0
-        for entry in timed where nowMinutes >= entry.start {
-            chosen = entry.index
-        }
-        return (collection, collection.slots[chosen], chosen)
+        currentSlotName = "系统壁纸"
     }
-
-    private func refreshCurrentName() {
-        let (collection, slot, _) = currentSlot()
-        currentSlotName = "\(collection.name) · \(slot.name)"
-    }
-
-    // MARK: 应用壁纸
 
     func applyCurrent(force: Bool = false) {
-        let (collection, slot, _) = currentSlot()
-        currentSlotName = "\(collection.name) · \(slot.name)"
         guard isEnabled || force else { return }
-        guard let asset = asset(for: slot) else {
-            statusMessage = "系统壁纸目录里没找到「\(collection.name)\(slot.name)」"
-            return
-        }
+        if force { now = Date() }
+        let (collection, slot, _) = currentSlot()
         let key = "\(collection.id)-\(slot.id)"
-        if !force && key == lastAppliedKey { return }
-
-        // 视频来源：系统已下载的，或本 App 下载的
-        let video = asset.videoURL ?? localVideoURL(asset).flatMap {
-            FileManager.default.fileExists(atPath: $0.path) ? $0 : nil
-        }
-        guard let video else {
-            statusMessage = "「\(collection.name)\(slot.name)」还没下载，点「去系统设置下载壁纸」"
-            return
-        }
-        lastAppliedKey = key
-        _ = video
-        // 调用系统官方动态壁纸（航拍），不是抽帧图片
-        let ok = setAerialWallpaper(assetID: asset.id)
-        let f = DateFormatter(); f.dateFormat = "HH:mm"
-        statusMessage = ok
-            ? "已切换到动态壁纸「\(collection.name) · \(slot.name)」· \(f.string(from: Date()))"
-            : "壁纸切换失败"
+        guard force || key != lastAppliedKey else { return }
+        lastAppliedKey = apply(collection,slot) ? key : ""
     }
 
-
-    /// 把系统壁纸设为官方航拍动态壁纸：
-    /// 写 ~/Library/Application Support/com.apple.wallpaper/Store/Index.plist，
-    /// Desktop 的 Provider 改为 com.apple.wallpaper.choice.aerials，Configuration 里放 assetID，
-    /// 然后重启 WallpaperAgent 让系统重新加载。格式与系统设置里手动选择时一致。
-    private func currentAerialAssetID(in root: [String: Any]) -> String? {
-        // 优先读 Linked 节点（macOS 27 当前壁纸），找不到再读 Desktop
-        func find(_ node: [String: Any], key: String) -> String? {
-            if key == "Linked" || key == "Desktop",
-               let content = node["Content"] as? [String: Any],
-               let choices = content["Choices"] as? [[String: Any]],
-               let first = choices.first,
-               first["Provider"] as? String == "com.apple.wallpaper.choice.aerials",
-               let cfg = first["Configuration"] as? Data,
-               let dict = (try? PropertyListSerialization.propertyList(from: cfg, options: [], format: nil)) as? [String: Any] {
-                return dict["assetID"] as? String
-            }
-            for (k, v) in node where k != "Idle" {
-                if let child = v as? [String: Any], let found = find(child, key: k) {
-                    return found
-                }
-            }
-            return nil
-        }
-        return find(root, key: "")
-    }
-
-    @discardableResult
-    func setAerialWallpaper(assetID: String) -> Bool {
-        let storeURL = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/com.apple.wallpaper/Store/Index.plist")
-        guard let data = try? Data(contentsOf: storeURL),
-              var root = (try? PropertyListSerialization.propertyList(
-                from: data, options: [], format: nil)) as? [String: Any] else {
+    private func apply(_ collection: WallpaperCollection, _ slot: TimeSlot) -> Bool {
+        guard let asset = asset(for:slot), isDownloaded(slot) else {
+            statusMessage = "\(collection.name) · \(slot.name) 尚未下载，请前往系统设置。"
             return false
-        }
-        // 已经是目标壁纸就什么都不做：唤醒时避免重启壁纸服务造成桌面变灰等待
-        if currentAerialAssetID(in: root) == assetID { return true }
-        let config = (try? PropertyListSerialization.data(
-            fromPropertyList: ["assetID": assetID], format: .binary, options: 0)) ?? Data()
-        let now = Date()
-
-        // macOS 27 当前壁纸存在 Type=linked 的 Linked 节点里（桌面+锁屏共用），
-        // 旧结构在 Desktop 节点。两个都改，Idle（单独屏保）不动。
-        func updateNode(_ node: inout [String: Any], key: String) {
-            if key == "Desktop" || key == "Linked" {
-                if var content = node["Content"] as? [String: Any],
-                   var choices = content["Choices"] as? [[String: Any]],
-                   !choices.isEmpty {
-                    choices[0]["Provider"] = "com.apple.wallpaper.choice.aerials"
-                    choices[0]["Configuration"] = config
-                    choices[0]["Files"] = [Any]()
-                    content["Choices"] = choices
-                    node["Content"] = content
-                }
-                node["LastSet"] = now
-                node["LastUse"] = now
-            }
-            for k in Array(node.keys) {
-                if k == "Idle" { continue }
-                if var child = node[k] as? [String: Any] {
-                    updateNode(&child, key: k)
-                    node[k] = child
-                }
-            }
-        }
-        updateNode(&root, key: "")
-
-        guard let out = try? PropertyListSerialization.data(
-            fromPropertyList: root, format: .binary, options: 0) else {
-            return false
-        }
-        // 写之前先备份一份，系统升级或写坏时能恢复
-        let backupURL = storeURL.appendingPathExtension("soluna.bak")
-        if !FileManager.default.fileExists(atPath: backupURL.path) {
-            try? FileManager.default.copyItem(at: storeURL, to: backupURL)
         }
         do {
-            try out.write(to: storeURL, options: .atomic)
+            _ = try wallpaper.apply(asset.id, reload:reloadWallpaper)
+            currentID = asset.id
+            currentSlotName = "\(collection.name) · \(slot.name)"
+            statusMessage = ""
+            return true
         } catch {
+            statusMessage = "壁纸切换失败，检查配置及备份。\(error.localizedDescription)"
             return false
         }
-        // 重启壁纸服务，系统立刻加载新的动态壁纸
+    }
+
+    private func reloadWallpaper() throws {
+        guard sandbox == nil else { return }
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
         task.arguments = ["WallpaperAgent"]
-        try? task.run()
-        return true
+        try task.run()
+        task.waitUntilExit()
+        if task.terminationStatus != 0 { throw CocoaError(.executableRuntimeMismatch) }
+    }
+
+    func backup() {
+        do {
+            try wallpaper.backup()
+            backupMessage = "已备份当前系统墙纸配置。"
+        } catch { backupMessage = "备份失败。\(error.localizedDescription)" }
+    }
+
+    func restore(_ url: URL) {
+        do {
+            try wallpaper.restore(from:url, reload:reloadWallpaper)
+            setEnabled(false)
+            refreshCurrentName()
+            statusMessage = ""
+            backupMessage = "已恢复，自动切换已暂停。"
+        } catch { backupMessage = "无法恢复，请检查备份。\(error.localizedDescription)" }
     }
 
     private func extractFrame(video: URL, asset: AerialAsset, completion: @escaping (URL?) -> Void) {
@@ -584,6 +498,7 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
     }
 
     private func handleWake() {
+        now = Date()
         refreshCurrentName()
         guard isEnabled else { return }
         let (collection, slot, _) = currentSlot()
@@ -639,13 +554,13 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
 
     func setAutoCheckUpdate(_ on: Bool) {
         autoCheckUpdate = on
-        UserDefaults.standard.set(on, forKey: "autoCheckUpdate")
+        defaults.set(on, forKey: "autoCheckUpdate")
         if on { checkForUpdates(manual: false) }
     }
 
     func setHideDockIcon(_ on: Bool) {
         hideDockIcon = on
-        UserDefaults.standard.set(on, forKey: "hideDockIcon")
+        defaults.set(on, forKey: "hideDockIcon")
         applyDockIconVisibility()
         statusMessage = on ? "已隐藏 Dock 图标，Soluna 在菜单栏后台运行" : "已在 Dock 显示 Soluna 图标"
     }
@@ -657,6 +572,7 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
 
     func checkForUpdates(manual: Bool) {
         guard !checkingUpdate else { return }
+        defaults.set(Date().timeIntervalSince1970, forKey:"lastUpdateCheck")
         checkingUpdate = true
         if manual { updateMessage = "正在检查更新…" }
         let url = URL(string: "https://api.github.com/repos/\(Self.githubRepo)/releases/latest")!
@@ -678,7 +594,7 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 if self.isNewer(latest, than: self.currentVersion) {
                     self.latestVersion = latest
                     self.updateMessage = "发现新版本 v\(latest)（当前 v\(self.currentVersion)）"
-                    if !manual { self.statusMessage = "Soluna 有新版本 v\(latest)，点「下载更新」" }
+                    if !manual { self.statusMessage = "Soluna 有新版本 v\(latest)，请前往设置下载" }
                 } else {
                     self.latestVersion = nil
                     if manual { self.updateMessage = "已是最新版本 v\(self.currentVersion)" }
@@ -705,14 +621,15 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
     // MARK: 操作
 
     func setEnabled(_ on: Bool) {
+        now = Date()
         isEnabled = on
-        UserDefaults.standard.set(on, forKey: "enabled")
+        defaults.set(on, forKey: "enabled")
         if on { applyCurrent(force: true) }
     }
 
     func setFollowSun(_ on: Bool) {
         followSun = on
-        UserDefaults.standard.set(on, forKey: "followSun")
+        defaults.set(on, forKey: "followSun")
         if on { requestLocation() }
         lastAppliedKey = ""
         refreshCurrentName()
@@ -722,38 +639,29 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
     func selectCollection(_ id: String) {
         // 只浏览这一组，不动壁纸；真正启用要点「使用这一组」
         selectedCollectionID = id
-        save()
+        saveSelection()
     }
 
     func activateCollection(_ id: String) {
         activeCollectionID = id
         selectedCollectionID = id
-        save()
+        saveSelection()
         lastAppliedKey = ""
         refreshCurrentName()
         if isEnabled { applyCurrent(force: true) }
     }
 
-    func updateSlotTime(collectionID: String, slotID: String, hour: Int, minute: Int) {
-        guard let ci = collections.firstIndex(where: { $0.id == collectionID }),
-              let si = collections[ci].slots.firstIndex(where: { $0.id == slotID }) else { return }
-        collections[ci].slots[si].hour = hour
-        collections[ci].slots[si].minute = minute
-        save()
-        lastAppliedKey = ""
-        refreshCurrentName()
-        if isEnabled { applyCurrent(force: true) }
-    }
-
-    func updateSlotEndTime(collectionID: String, slotID: String, hour: Int, minute: Int) {
-        guard let ci = collections.firstIndex(where: { $0.id == collectionID }),
-              let si = collections[ci].slots.firstIndex(where: { $0.id == slotID }) else { return }
-        collections[ci].slots[si].endHour = hour
-        collections[ci].slots[si].endMinute = minute
-        save()
-        lastAppliedKey = ""
-        refreshCurrentName()
-        if isEnabled { applyCurrent(force: true) }
+    func saveSchedule(_ group: WallpaperCollection) -> Bool {
+        guard let i = collections.firstIndex(where: { $0.id == group.id }),
+              DayPlan(slots:group.slots).issue == nil else { return false }
+        var updated = collections
+        updated[i] = group
+        do {
+            try JSONEncoder().encode(updated).write(to:storeURL, options:.atomic)
+        } catch { return false }
+        collections = updated
+        if group.id == activeCollectionID && !followSun { applyCurrent() }
+        return true
     }
 
     private func startTimer() {
@@ -761,6 +669,9 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
         // 用未调度的 Timer 只加进 common 模式一次；scheduledTimer 再 add 一次会重复触发、白费电
         timer = Timer(timeInterval: 15, repeats: true) { [weak self] _ in
             guard let self else { return }
+            self.now = Date()
+            self.checkIfDue()
+            if let coordinate = self.coordinate, self.followSun { self.refreshSun(coordinate) }
             var changed = false
             let videoDir = self.aerialsDir.appendingPathComponent("videos")
             for i in self.assets.indices where self.assets[i].videoURL == nil {
@@ -775,7 +686,7 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 self.statusMessage = "检测到新的系统壁纸下载完成"
                 if self.isEnabled { self.applyCurrent(force: true) }
             }
-            self.refreshCurrentName()
+            if self.wallpaper.currentID != self.currentID { self.refreshCurrentName() }
             self.applyCurrent()
         }
         timer?.tolerance = 5
@@ -792,17 +703,23 @@ final class SolunaManager: NSObject, ObservableObject, CLLocationManagerDelegate
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let loc = locations.first else { return }
         coordinate = loc.coordinate
-        let sun = SolarCalculator.sunTimes(date: Date(), coordinate: loc.coordinate)
+        refreshSun(loc.coordinate)
+        lastAppliedKey = ""
+        if isEnabled && followSun { applyCurrent(force: true) }
+    }
+
+    private func refreshSun(_ coordinate: CLLocationCoordinate2D) {
+        let sun = SolarCalculator.sunTimes(date: now, coordinate: coordinate)
         sunriseText = SolarCalculator.format(sun.sunrise)
         sunsetText = SolarCalculator.format(sun.sunset)
         // 位置只在本机算日出日落，不反查地名、不上传、不保存坐标
         locationName = "已定位（本机计算）"
-        lastAppliedKey = ""
-        refreshCurrentName()
-        if isEnabled { applyCurrent(force: true) }
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        coordinate = nil
+        sunriseText = "—"
+        sunsetText = "—"
         locationName = "定位失败，用设定时间"
     }
 }
@@ -862,7 +779,7 @@ final class PreviewImageCache {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceThumbnailMaxPixelSize: 600,
+            kCGImageSourceThumbnailMaxPixelSize: 1600,
             kCGImageSourceCreateThumbnailWithTransform: true,
         ]
         guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
@@ -891,394 +808,6 @@ struct LiquidGlass: ViewModifier {
                 .overlay(
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .strokeBorder(.white.opacity(0.35), lineWidth: 1))
-        }
-    }
-}
-
-/// 玻璃按钮样式（macOS 26 官方 .glass / .glassProminent）
-struct GlassButton: ViewModifier {
-    var prominent: Bool = false
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            if prominent {
-                content.buttonStyle(.glassProminent)
-            } else {
-                content.buttonStyle(.glass)
-            }
-        } else if prominent {
-            content.buttonStyle(.borderedProminent)
-        } else {
-            content.buttonStyle(.bordered)
-        }
-    }
-}
-
-extension View {
-    func glassButton(prominent: Bool = false) -> some View {
-        modifier(GlassButton(prominent: prominent))
-    }
-}
-
-extension View {
-    func liquidGlass(cornerRadius: CGFloat = 20, interactive: Bool = false) -> some View {
-        modifier(LiquidGlass(cornerRadius: cornerRadius, interactive: interactive))
-    }
-}
-
-// MARK: - 界面
-
-struct TimeField: View {
-    var hour: Int
-    var minute: Int
-    var onChange: (Int, Int) -> Void
-
-    var body: some View {
-        HStack(spacing: 2) {
-            Menu {
-                ForEach(0..<24, id: \.self) { h in
-                    Button(String(format: "%02d", h)) { onChange(h, minute) }
-                }
-            } label: {
-                Text(String(format: "%02d", hour))
-                    .font(.headline.monospacedDigit())
-                    .frame(width: 28)
-            }
-            Text(":").font(.headline)
-            Menu {
-                ForEach([0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55], id: \.self) { m in
-                    Button(String(format: "%02d", m)) { onChange(hour, m) }
-                }
-            } label: {
-                Text(String(format: "%02d", minute))
-                    .font(.headline.monospacedDigit())
-                    .frame(width: 28)
-            }
-        }
-        .menuStyle(.borderlessButton)
-        .foregroundStyle(.white)
-        .padding(.horizontal, 8).padding(.vertical, 4)
-        .background(Color.black.opacity(0.35),
-                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .frame(width: 96)
-    }
-}
-
-struct ContentView: View {
-    @EnvironmentObject var manager: SolunaManager
-
-    var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [Color(red: 0.10, green: 0.16, blue: 0.38),
-                         Color(red: 0.45, green: 0.30, blue: 0.55),
-                         Color(red: 0.95, green: 0.55, blue: 0.35)],
-                startPoint: .topLeading, endPoint: .bottomTrailing)
-            .ignoresSafeArea()
-
-            ScrollView {
-                VStack(spacing: 16) {
-                    header
-                    collectionPicker
-                    if manager.selectedCollectionID != manager.activeCollectionID {
-                        Button("使用这一组自动切换") {
-                            manager.activateCollection(manager.selectedCollectionID)
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                    slotsGrid
-                    controls
-                }
-                .padding(20)
-            }
-        }
-        .frame(minWidth: 640, idealWidth: 780, minHeight: 520, idealHeight: 780)
-    }
-
-    private var header: some View {
-        HStack(spacing: 14) {
-            ZStack {
-                Image(systemName: "sun.max.fill")
-                    .font(.system(size: 30)).foregroundStyle(.yellow)
-                    .offset(x: -12, y: 4)
-                Image(systemName: "moon.fill")
-                    .font(.system(size: 26)).foregroundStyle(.white)
-                    .offset(x: 14, y: -6)
-            }
-            .frame(width: 64, height: 52)
-            .liquidGlass(cornerRadius: 16)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Soluna").font(.title.bold()).foregroundStyle(.white)
-                Text("系统壁纸按时段自动切换 · 当前：\(manager.currentSlotName)")
-                    .font(.subheadline).foregroundStyle(.white.opacity(0.85))
-                Text(manager.statusMessage.isEmpty ? " " : manager.statusMessage)
-                    .font(.caption).foregroundStyle(.white.opacity(0.7))
-                    .lineLimit(1).truncationMode(.tail)
-                    .frame(height: 14, alignment: .leading)
-            }
-            Spacer()
-            Toggle("", isOn: Binding(
-                get: { manager.isEnabled },
-                set: { manager.setEnabled($0) }))
-                .toggleStyle(.switch).labelsHidden()
-            Text(manager.isEnabled ? "自动更换中" : "已暂停")
-                .foregroundStyle(.white).font(.subheadline)
-        }
-        .padding(16)
-        .liquidGlass()
-    }
-
-    private var collectionPicker: some View {
-        HStack(spacing: 12) {
-            ForEach(manager.collections) { collection in
-                Button { manager.selectCollection(collection.id) } label: {
-                    HStack {
-                        Image(systemName: collection.id == "golden-gate" ? "water.waves" : "mountain.2.fill")
-                        Text(collection.name).font(.headline)
-                        if manager.activeCollectionID == collection.id {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                        }
-                    }
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(
-                        manager.selectedCollectionID == collection.id
-                            ? Color.white.opacity(0.28) : Color.white.opacity(0.10),
-                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(.white.opacity(0.35), lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    private var slotsGrid: some View {
-        let collection = manager.selectedCollection
-        return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
-            ForEach(Array(collection.slots.enumerated()), id: \.element.id) { index, slot in
-                slotCard(collection: collection, slot: slot, index: index)
-            }
-        }
-    }
-
-    private func slotIcon(_ name: String) -> String {
-        switch name {
-        case "清晨", "日出": return "sunrise.fill"
-        case "白天", "上午": return "sun.max.fill"
-        case "夕阳", "傍晚", "晚上": return "sunset.fill"
-        default: return "moon.stars.fill"
-        }
-    }
-
-    private func slotCard(collection: WallpaperCollection, slot: TimeSlot, index: Int) -> some View {
-        let isCurrent = manager.activeCollectionID == collection.id && manager.currentSlot().slot.id == slot.id
-        return VStack(alignment: .leading, spacing: 8) {
-            ZStack(alignment: .bottomLeading) {
-                if let preview = manager.previewURL(for: slot),
-                   let img = PreviewImageCache.shared.image(for: preview) {
-                    Image(nsImage: img)
-                        .resizable()
-                        .interpolation(.high)
-                        .antialiased(true)
-                        .aspectRatio(contentMode: .fill)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 150)
-                        .clipped()
-                } else {
-                    Rectangle().fill(Color.black.opacity(0.35)).frame(height: 150)
-                    Text("系统目录未找到").foregroundStyle(.white.opacity(0.7))
-                        .frame(maxWidth: .infinity)
-                }
-                LinearGradient(colors: [.clear, .black.opacity(0.55)],
-                               startPoint: .center, endPoint: .bottom)
-                    .frame(height: 150)
-                HStack {
-                    Image(systemName: slotIcon(slot.name))
-                    Text("\(collection.name)\(slot.name)").font(.headline)
-                    if isCurrent {
-                        Text("使用中").font(.caption.bold())
-                            .padding(.horizontal, 7).padding(.vertical, 2)
-                            .background(.green, in: Capsule())
-                    }
-                }
-                .foregroundStyle(.white).padding(10).shadow(radius: 4)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-
-            HStack {
-                Text("开始时间").foregroundStyle(.white.opacity(0.85)).font(.subheadline)
-                Spacer()
-                if manager.followSun {
-                    Text(SolarCalculator.format(manager.effectiveMinutes(for: slot, index: index, collectionID: collection.id)))
-                        .font(.headline).foregroundStyle(.white)
-                } else {
-                    TimeField(hour: slot.hour, minute: slot.minute) { h, m in
-                        manager.updateSlotTime(collectionID: collection.id, slotID: slot.id,
-                                               hour: h, minute: m)
-                    }
-                }
-            }
-            if !manager.followSun {
-                HStack {
-                    Text("结束时间").foregroundStyle(.white.opacity(0.85)).font(.subheadline)
-                    Spacer()
-                    TimeField(hour: slot.endHour, minute: slot.endMinute) { h, m in
-                        manager.updateSlotEndTime(collectionID: collection.id, slotID: slot.id,
-                                                  hour: h, minute: m)
-                    }
-                }
-            }
-
-            HStack {
-                if manager.isDownloaded(slot) {
-                    Label("已下载，可点击", systemImage: "checkmark.circle.fill")
-                        .font(.caption).foregroundStyle(.green)
-                } else {
-                    Label("未下载", systemImage: "arrow.down.circle")
-                        .font(.caption).foregroundStyle(.orange)
-                }
-                Spacer()
-                if manager.isDownloaded(slot) {
-                    Button("设为壁纸") {
-                        manager.applySlot(collection: collection, slot: slot)
-                    }
-                    .glassButton(prominent: true).controlSize(.small)
-                } else {
-                    Button("去系统设置下载") {
-                        manager.openWallpaperSettings()
-                    }
-                    .glassButton().controlSize(.small)
-                }
-            }
-        }
-        .padding(12)
-        .liquidGlass(cornerRadius: 18, interactive: true)
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
-            .strokeBorder(isCurrent ? Color.green.opacity(0.8) : Color.clear, lineWidth: 2))
-        .contentShape(Rectangle())
-        .onAppear { manager.ensurePreview(for: slot) }
-        .onTapGesture {
-            if manager.isDownloaded(slot) {
-                manager.applySlot(collection: collection, slot: slot)
-            }
-        }
-    }
-
-    private var controls: some View {
-        VStack(spacing: 12) {
-        HStack(spacing: 16) {
-            Toggle(isOn: Binding(
-                get: { manager.followSun },
-                set: { manager.setFollowSun($0) })) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("跟随位置日出日落").foregroundStyle(.white).font(.subheadline.bold())
-                    Text(manager.followSun
-                         ? "\(manager.locationName) · 日出 \(manager.sunriseText) · 日落 \(manager.sunsetText)"
-                         : "按上面设定的时间切换")
-                        .font(.caption).foregroundStyle(.white.opacity(0.7))
-                }
-            }
-            .toggleStyle(.switch)
-            Toggle(isOn: Binding(
-                get: { manager.launchAtLogin },
-                set: { manager.setLaunchAtLogin($0) })) {
-                Text("开机自动启动").foregroundStyle(.white).font(.subheadline.bold())
-            }
-            .toggleStyle(.switch)
-            Spacer()
-            Button("去系统设置下载壁纸") {
-                manager.openWallpaperSettings()
-            }
-            .glassButton()
-            Button {
-                manager.applyCurrent(force: true)
-            } label: {
-                Label("立即切换到当前时段", systemImage: "arrow.triangle.2.circlepath")
-            }
-            .glassButton(prominent: true)
-        }
-        HStack(spacing: 16) {
-            Toggle(isOn: Binding(
-                get: { manager.autoCheckUpdate },
-                set: { manager.setAutoCheckUpdate($0) })) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("自动检查更新").foregroundStyle(.white).font(.subheadline.bold())
-                    Text(manager.updateMessage.isEmpty
-                         ? "当前版本 v\(manager.currentVersion)，每天自动检查一次"
-                         : manager.updateMessage)
-                        .font(.caption).foregroundStyle(.white.opacity(0.7))
-                }
-            }
-            .toggleStyle(.switch)
-            Toggle(isOn: Binding(
-                get: { manager.hideDockIcon },
-                set: { manager.setHideDockIcon($0) })) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("隐藏 Dock 图标").foregroundStyle(.white).font(.subheadline.bold())
-                    Text("只留菜单栏，后台继续自动切换").font(.caption).foregroundStyle(.white.opacity(0.7))
-                }
-            }
-            .toggleStyle(.switch)
-            Spacer()
-            if manager.checkingUpdate {
-                ProgressView().controlSize(.small)
-            }
-            Button("手动检查更新") { manager.checkForUpdates(manual: true) }
-                .glassButton()
-            if manager.latestVersion != nil {
-                Button("下载更新") { manager.openLatestRelease() }
-                    .glassButton(prominent: true)
-            }
-        }
-        }
-        .padding(14)
-        .liquidGlass()
-    }
-}
-
-struct MenuBarView: View {
-    @EnvironmentObject var manager: SolunaManager
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Text("当前：\(manager.currentSlotName)")
-        Divider()
-        ForEach(manager.collections) { collection in
-            Button("\(manager.selectedCollectionID == collection.id ? "✓ " : "")\(collection.name)") {
-                manager.selectCollection(collection.id)
-            }
-        }
-        Divider()
-        Button(manager.isEnabled ? "暂停自动更换" : "开始自动更换") {
-            manager.setEnabled(!manager.isEnabled)
-        }
-        Button("立即切换到当前时段") { manager.applyCurrent(force: true) }
-        Divider()
-        Button(manager.hideDockIcon ? "在 Dock 显示图标" : "隐藏 Dock 图标") {
-            manager.setHideDockIcon(!manager.hideDockIcon)
-        }
-        Button("打开设置…") {
-            openWindow(id: "main")
-            NSApp.activate(ignoringOtherApps: true)
-        }
-        Button("退出Soluna") { NSApp.terminate(nil) }
-    }
-}
-
-@main
-struct SolunaApp: App {
-    @StateObject private var manager = SolunaManager()
-
-    var body: some Scene {
-        WindowGroup("Soluna", id: "main") {
-            ContentView().environmentObject(manager)
-        }
-        .windowResizability(.automatic)
-
-        MenuBarExtra("Soluna", systemImage: "sun.and.horizon.fill") {
-            MenuBarView().environmentObject(manager)
         }
     }
 }

@@ -5,6 +5,8 @@ set -e
 cd "$(dirname "$0")"
 
 APP_NAME="Soluna"
+DEST="${SOLUNA_OUTPUT:-$HOME/Desktop}"
+mkdir -p "$DEST"
 BUILD_DIR="$(pwd)/build"
 
 # 图标：仓库里存的是 base64 文本，构建时还原成 PNG
@@ -15,12 +17,12 @@ fi
 build_dmg() {
   local arch="$1" label="$2"
   local app_path="$BUILD_DIR/$label/$APP_NAME.app"
-  local dmg_path="$HOME/Desktop/$APP_NAME-$label.dmg"
+  local dmg_path="$DEST/$APP_NAME-$label.dmg"
   echo "== 构建 $label ($arch) =="
   mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Resources"
   swiftc -O -parse-as-library \
     -target "$arch-apple-macos15.0" \
-    Soluna/main.swift \
+    Soluna/*.swift \
     -o "$app_path/Contents/MacOS/Soluna"
   cp Soluna/Info.plist "$app_path/Contents/Info.plist"
   local iconset="$BUILD_DIR/$label/AppIcon.iconset"
@@ -31,7 +33,7 @@ build_dmg() {
     sips -z $double $double Soluna/AppIcon.png --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
   done
   iconutil -c icns "$iconset" -o "$app_path/Contents/Resources/AppIcon.icns"
-  codesign --force --deep --sign - "$app_path" 2>/dev/null || true
+  codesign --force --deep --sign - "$app_path"
   local stage="$BUILD_DIR/$label/dmg"
   mkdir -p "$stage"
   cp -R "$app_path" "$stage/"
@@ -44,4 +46,4 @@ build_dmg() {
 rm -rf "$BUILD_DIR"
 build_dmg arm64 AppleSilicon
 build_dmg x86_64 Intel
-[ -z "$CI" ] && open "$HOME/Desktop/$APP_NAME-AppleSilicon.dmg" || true
+[ -z "$CI" ] && open "$DEST/$APP_NAME-AppleSilicon.dmg" || true

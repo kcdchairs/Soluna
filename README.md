@@ -1,46 +1,61 @@
 # Soluna
 
-[English](README.md) | [简体中文](README.zh-CN.md)
+**English** · [简体中文](README.zh-CN.md)　|　[Download](https://github.com/kcdchairs/Soluna/releases/latest) · [Release notes](CHANGELOG.md) · [Report an issue](https://github.com/kcdchairs/Soluna/issues)
 
-Soluna switches the built-in Golden Gate, Lake Tahoe and Sequoia wallpapers by time of day, following sunrise and sunset where you are: morning shot in the morning, sunset in the evening, night view after dark. Don't want to follow the sun? Set the switch times yourself.
+Soluna switches between built-in macOS aerial wallpapers at local sunrise and sunset or on a schedule you set. Preview the day on a 24-hour timeline and check the next change from the menu bar.
 
-macOS 15 or later only.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/Soluna-Dark.png">
+  <img src="docs/images/Soluna-Light.png" alt="Soluna showing the Golden Gate at sunset, four wallpaper previews and the daily timeline" width="990">
+</picture>
 
-## What's in it
+## Download and install
 
-- Three system wallpaper sets: Golden Gate (Day / Sunset / Evening / Night), Lake Tahoe (Morning / Day / Evening / Night), Sequoia National Park (Sunrise / Morning / Night)
-- Uses the original wallpapers from System Settings, not generated images
-- Set the start and end time of each wallpaper yourself
-- Or skip fixed times and follow local sunrise and sunset
-- After sleep or shutdown, it catches up to the current time slot on wake (needs launch at login)
-- Liquid Glass interface on macOS 26+, standard material on macOS 15
-- Update reminders, plus manual update check
+Requires **macOS 15 or later**. Choose **Apple menu → About This Mac** to identify your chip or processor. The app interface is in Simplified Chinese.
 
-## Usage
+| Mac | Installer |
+| --- | --- |
+| Apple silicon (M series) | [Soluna-AppleSilicon.dmg](https://github.com/kcdchairs/Soluna/releases/latest/download/Soluna-AppleSilicon.dmg) |
+| Intel | [Soluna-Intel.dmg](https://github.com/kcdchairs/Soluna/releases/latest/download/Soluna-Intel.dmg) |
 
-1. Download the DMG from Releases: `Soluna-AppleSilicon.dmg` for M-series Macs, `Soluna-Intel.dmg` for Intel Macs. Drag Soluna into Applications
-2. Open it and pick a wallpaper set
-3. For wallpapers you haven't downloaded yet, click the button to jump to System Settings → Wallpaper → Landscape and download them there
-4. Back in Soluna, the cards become clickable once the download finishes
-5. Turn on auto-switch and launch at login, then forget about it
+Open the disk image and drag Soluna into Applications. If you are upgrading, quit the previous version from the menu bar first. These builds use ad hoc signatures and have not been notarized by Apple. macOS may display a developer verification warning on first launch.
 
-First launch blocked by macOS? Right-click Soluna → Open, or allow it in System Settings → Privacy & Security.
+## Set up a schedule
 
-## Build it yourself
+1. **Choose a collection.** Browse Golden Gate, Lake Tahoe or Sequoia. A checkmark identifies the scheduled collection. Selecting a thumbnail previews it. Choose **启用此组** to use the collection for scheduling.
+2. **Download missing wallpapers.** Select **前往下载** to open System Settings → Wallpaper and download the corresponding landscapes. Availability depends on your macOS version and wallpaper catalog.
+3. **Set the times.** Choose **日出日落** for local solar times or **自定义 → 编辑时段** to edit the schedule. Turn on **自动切换** to apply the current time slot.
+4. **Keep Soluna running.** Enable **登录时启动 Soluna** in Settings to start at login. The menu bar remains available when the Dock icon is hidden.
 
-With Xcode Command Line Tools installed:
+| Action | Effect on the schedule |
+| --- | --- |
+| Set wallpaper · 设为壁纸 | A successful manual change pauses scheduling until you resume it. Waking, restarting or changing collections preserves the pause. |
+| Run once · 立即执行计划 | Applies the current time slot and leaves the automatic switching preference unchanged. |
+| Resume · 恢复自动切换 | Applies the current time slot immediately and schedules future changes. |
+
+A time slot can span midnight, for example from 21:00 to 06:00. Gaps keep the previous wallpaper. Overlapping slots and identical start and end times must be corrected before saving.
+
+## Backup and recovery
+
+Soluna writes the local macOS wallpaper configuration and reloads `WallpaperAgent`. Apple controls this file format, so system updates may affect compatibility.
+
+Soluna keeps the original configuration before its first change. To save a separate snapshot, open **设置 → 系统墙纸备份**. Backups contain system preferences only. They exclude images, videos and custom schedules.
+
+> **Restore scope**　Restoring replaces wallpaper preferences for all Spaces and displays, including linked Lock Screen and screen saver settings. Soluna saves the current configuration first and pauses scheduling after a successful restore. Choose **上次恢复前** to undo the last restore.
+
+## Privacy and network use
+
+- Soluna calculates solar times on device. It does not upload or store coordinates. If location is unavailable, it uses the custom schedule.
+- Update checks query GitHub for the latest release. You can turn off daily checks in Settings.
+- macOS supplies the wallpaper assets. The installers do not bundle Apple’s wallpaper videos.
+
+## Build from source
+
+Use the Xcode 26 or later toolchain with the macOS 26 or later SDK. Run these commands from the repository root.
 
 ```bash
-chmod +x 双击构建DMG.command && ./双击构建DMG.command
+bash Tests/run.sh
+bash 双击构建DMG.command
 ```
 
-Both Apple Silicon and Intel DMGs will appear on your Desktop.
-
-## Requirements
-
-macOS 15 / 26 / 27.
-
-## Notes
-
-- The wallpapers belong to Apple. This project doesn't bundle or redistribute them.
-- Free. Issues welcome.
+Tests use temporary preferences and leave the desktop unchanged. The build script produces both disk images on the Desktop by default. Set `SOLUNA_OUTPUT` to choose another output directory.
