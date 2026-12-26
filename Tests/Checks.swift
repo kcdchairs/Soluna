@@ -56,12 +56,17 @@ import Foundation
         try legacy.write(to:store.initial)
         precondition((try? store.apply("legacy-test")) == true)
         try second!.write(to:file)
-        let suite = "SolunaTests." + UUID().uuidString
+        let suite = "SkyfadeTests." + UUID().uuidString
         let prefs = UserDefaults(suiteName:suite)!
         defer { prefs.removePersistentDomain(forName:suite) }
         prefs.set("sequoia", forKey:"activeCollection")
         prefs.set("tahoe", forKey:"selectedCollection")
-        let m = SolunaManager(defaults:prefs, sandbox:dir)
+        prefs.set(true, forKey:"hideDockIcon")
+        let m = SkyfadeManager(defaults:prefs, sandbox:dir)
+        precondition(m.hideDockIcon)
+        precondition(m.wallpaper.initial == dir.appendingPathComponent("Index.plist.soluna.bak"))
+        precondition(m.wallpaper.manual == dir.appendingPathComponent("Index.plist.soluna.manual"))
+        precondition(m.wallpaper.undo == dir.appendingPathComponent("Index.plist.soluna.undo"))
         precondition(m.activeCollectionID == "sequoia" && m.selectedCollectionID == "tahoe")
         let groupToUse = m.activeCollection
         let fake = groupToUse.slots.map { AerialAsset(id:$0.id, shotID:$0.shotID, name:$0.name, videoURL:file) }
@@ -77,7 +82,7 @@ import Foundation
         precondition(!m.isEnabled && !prefs.bool(forKey:"enabled"))
         m.activateCollection("tahoe")
         m.applyCurrent()
-        let reopened = SolunaManager(defaults:prefs, sandbox:dir)
+        let reopened = SkyfadeManager(defaults:prefs, sandbox:dir)
         precondition(!reopened.isEnabled && reopened.activeCollectionID == "tahoe")
         precondition(store.currentID == groupToUse.slots[1].id)
         precondition(m.currentSlotName.contains(groupToUse.slots[1].name))
@@ -96,6 +101,7 @@ import Foundation
         m.now = Date().addingTimeInterval(-12*3600)
         m.applyCurrent(force:true)
         precondition(abs(m.now.timeIntervalSinceNow) < 5 && !m.isEnabled)
+        try checkCustom(m, dir:dir, prefs:prefs)
         print("PASS schedule, backup, restore, startup, retry, manual pause, switching groups and restart")
     }
 }

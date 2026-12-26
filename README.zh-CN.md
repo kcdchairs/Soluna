@@ -1,12 +1,12 @@
-# Soluna
+# Skyfade
 
-[English](README.md) · **简体中文**　|　[下载最新版](https://github.com/kcdchairs/Soluna/releases/latest) · [更新日志](CHANGELOG.md) · [反馈问题](https://github.com/kcdchairs/Soluna/issues)
+[English](README.md) · **简体中文**　|　[下载最新版](https://github.com/kcdchairs/Skyfade/releases/latest) · [更新日志](CHANGELOG.md) · [反馈问题](https://github.com/kcdchairs/Skyfade/issues)
 
-Soluna 根据当地日出、日落或自定义时间表，自动切换 macOS 内置的动态墙纸。你可以在 24 小时时间轴上预览全天安排，也可以从菜单栏查看下一次切换时间。
+Skyfade（原名 Soluna）根据当地日出、日落或自定义时间表，自动切换 本地照片或 macOS 内置的动态墙纸。你可以在 24 小时时间轴上预览全天安排，也可以从菜单栏查看下一次切换时间。
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/Soluna-Dark.png">
-  <img src="docs/images/Soluna-Light.png" alt="Soluna 主窗口，展示金门大桥夕阳预览、四个时段和当天的切换计划" width="990">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/Skyfade-Dark.png">
+  <img src="docs/images/Skyfade-Light.png" alt="Skyfade 主窗口，展示金门大桥夕阳预览、四个时段和当天的切换计划" width="990">
 </picture>
 
 ## 下载与安装
@@ -15,17 +15,33 @@ Soluna 根据当地日出、日落或自定义时间表，自动切换 macOS 内
 
 | Mac 类型 | 安装包 |
 | --- | --- |
-| Apple 芯片（M 系列） | [Soluna-AppleSilicon.dmg](https://github.com/kcdchairs/Soluna/releases/latest/download/Soluna-AppleSilicon.dmg) |
-| Intel 处理器 | [Soluna-Intel.dmg](https://github.com/kcdchairs/Soluna/releases/latest/download/Soluna-Intel.dmg) |
+| Apple 芯片（M 系列） | [Skyfade-AppleSilicon.dmg](https://github.com/kcdchairs/Skyfade/releases/latest/download/Skyfade-AppleSilicon.dmg) |
+| Intel 处理器 | [Skyfade-Intel.dmg](https://github.com/kcdchairs/Skyfade/releases/latest/download/Skyfade-Intel.dmg) |
 
-打开磁盘映像，将 Soluna 拖入「应用程序」。升级前请先从菜单栏退出旧版。当前构建采用临时签名，未经 Apple 公证，首次打开时 macOS 可能会提示无法验证开发者。
+**从 Soluna 升级**　新旧应用的文件名不同。先从菜单栏退出 Soluna，将「应用程序」里的 Soluna.app 移到废纸篓，保留应用数据。Skyfade 会沿用原有设置、时间表和壁纸备份。
+
+打开磁盘映像，将 Skyfade 拖入「应用程序」并打开。升级时请先退出旧版。若已隐藏 Dock 图标，请从菜单栏打开设置，确认「登录时启动 Skyfade」符合你的需要。
+
+当前构建采用临时签名，未经 Apple 公证，首次打开时 macOS 可能会提示无法验证开发者。
+
+在支持深色图标的 macOS 上，打开「系统设置 → 外观 → 图标与小组件样式」，选择「深色 → 自动」，Skyfade 的图标就会跟随系统外观切换。
+
+## 导入自己的照片
+
+点「新建合集」，输入名称，拖入或选择 JPEG、PNG、HEIC 或 TIFF 图片。用左右按钮排序。「均匀分配」从零点排满一天，「固定时间」可拖动时间轴上的照片或输入开始时间，「跟随日照」将前半组从日出开始安排，后半组从日落开始安排，奇数时白天多一张。
+
+保存后点「预览全天」或拖动彩色时间轴。确认效果后点「启用此组」，打开「自动切换」。可在「设置 → 新功能与使用指南」重看教程。照片会应用到所有空间和显示器，保留现有的空间联动方式和独立屏幕保护程序设置。
+
+多张照片共用一个固定路径的 HEIC。固定时间和均匀分配使用 h24，跟随日照使用原生 solar，实际切换由 macOS 决定，Skyfade 在本机读取近期的壁纸服务记录，校准当前图片和下一次切换时间。其余时段为估算。无法匹配记录时，整条时间轴显示估算值。记录不会上传。编辑后原位更新，改名保留首次生成的文件名。旧版文件保留以免影响备份。
+
+原图保留在原处，副本及合集保存在 `~/Library/Application Support/Soluna/Photos`。为防止桌面或备份失效，移除后仍保留图片副本及其元数据。可从「更多操作 → 显示图片副本」查看。确认桌面和备份不再使用后再手动清理。
 
 ## 设置切换计划
 
 1. **选择系列。** 在侧栏浏览金门大桥、太浩湖或红杉森林。勾号标记当前计划使用的系列。点击缩略图只会预览，点击「启用此组」才会更换计划使用的系列。
 2. **准备墙纸。** 如果预览区显示「前往下载」，请在「系统设置 → 墙纸」中下载对应的风景。可用资源取决于 macOS 版本及系统墙纸目录。
-3. **选择时间。** 在「今日计划」中选择「日出日落」，或选择「自定义 → 编辑时段」。开启「自动切换」后，Soluna 会立即执行当前时段的计划。
-4. **保持运行。** 如需每次登录后继续执行计划，请在「设置」中开启「登录时启动 Soluna」。隐藏 Dock 图标后，仍可从菜单栏打开主窗口。
+3. **选择时间。** 在「今日计划」中选择「日出日落」，或选择「自定义 → 编辑时段」。开启「自动切换」后，Skyfade 会立即执行当前时段的计划。
+4. **保持运行。** 如需每次登录后继续执行计划，请在「设置」中开启「登录时启动 Skyfade」。隐藏 Dock 图标后，仍可从菜单栏打开主窗口。
 
 | 操作 | 对自动切换的影响 |
 | --- | --- |
@@ -37,16 +53,16 @@ Soluna 根据当地日出、日落或自定义时间表，自动切换 macOS 内
 
 ## 配置与恢复
 
-Soluna 通过写入本机墙纸配置并重新加载 `WallpaperAgent` 应用动态墙纸。该配置格式由 macOS 管理，系统升级可能影响兼容性。
+Skyfade 通过写入本机墙纸配置并重新加载 `WallpaperAgent` 应用动态墙纸。该配置格式由 macOS 管理，系统升级可能影响兼容性。
 
-首次修改前，Soluna 会保留原配置。你也可以在「设置 → 系统墙纸备份」中手动备份。备份只包含系统配置，不包含图片、视频或 Soluna 的自定义时间表。
+首次修改前，Skyfade 会保留原配置。你也可以在「设置 → 系统墙纸备份」中手动备份。备份只包含系统配置，不包含图片、视频或 Skyfade 的自定义时间表。
 
-> **恢复范围**　恢复会替换所有空间和显示器的墙纸配置，包括关联的锁屏和屏幕保护程序设置。Soluna 会先保存当前配置，恢复成功后暂停自动切换。如需撤销，请选择「上次恢复前」。
+> **恢复范围**　恢复会替换所有空间和显示器的墙纸配置，包括关联的锁屏和屏幕保护程序设置。Skyfade 会先保存当前配置，恢复成功后暂停自动切换。如需撤销，请选择「上次恢复前」。
 
 ## 隐私与网络
 
-- 日出日落时间由设备本地计算。Soluna 不上传或持久保存坐标，无法获取位置时使用自定义时间。
-- 检查更新时，Soluna 会向 GitHub 查询最新正式版。可在「设置」中关闭每日检查。
+- 日出日落时间由设备本地计算。Skyfade 不上传或持久保存坐标，定位不可用时，内置系列沿用自定义时间，自定义合集暂以 06:00 和 18:00 作为日出日落。
+- 检查更新时，Skyfade 会向 GitHub 查询最新正式版。可在「设置」中关闭每日检查。
 - 墙纸资源由 macOS 提供，安装包不包含 Apple 的墙纸视频。
 
 ## 从源码构建
@@ -58,4 +74,6 @@ bash Tests/run.sh
 bash 双击构建DMG.command
 ```
 
-测试使用临时配置，不更改当前桌面。构建脚本默认在桌面生成两种架构的 DMG，可通过环境变量 `SOLUNA_OUTPUT` 指定输出目录。
+测试使用临时配置，不更改当前桌面。构建脚本默认在桌面生成两种架构的 DMG，可通过环境变量 `SKYFADE_OUTPUT` 指定输出目录。
+
+制作安装包需要 Python 3 和 pip。构建脚本会在缺少 dmgbuild 时将相关依赖安装到临时构建目录。

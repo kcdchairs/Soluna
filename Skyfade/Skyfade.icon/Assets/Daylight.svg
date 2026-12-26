@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="ink" x1=".4" y1="0" x2=".52" y2="1">
+      <stop offset="0" stop-color="#2EBBFF" stop-opacity="0.87"/>
+      <stop offset="0.3" stop-color="#00B8FF" stop-opacity="1"/>
+      <stop offset="0.6" stop-color="#00F4C7" stop-opacity="1"/>
+      <stop offset="1" stop-color="#B1FFB9" stop-opacity="0.88"/>
+    </linearGradient>
+    <linearGradient id="glass" x1=".2" y1="0" x2=".65" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.8"/>
+      <stop offset="0.33" stop-color="#2EBBFF" stop-opacity="0.47"/>
+      <stop offset="0.64" stop-color="#00F4C7" stop-opacity="0.44"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.62"/>
+    </linearGradient>
+    <radialGradient id="bloom" cx=".1" cy=".025" r=".57">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity=".85"/>
+      <stop offset=".62" stop-color="#FFFFFF" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bounce" cx=".86" cy=".98" r=".51">
+      <stop offset="0" stop-color="#FFF6F5" stop-opacity=".92"/>
+      <stop offset="1" stop-color="#FFF6F5" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g transform="translate(311.0 128.0) rotate(0 201.0 335.0)">
+    <rect x="0" y="0" width="402" height="670" rx="90" fill="url(#glass)" opacity="0.72"/>
+    <rect x="7" y="7" width="388" height="656" rx="83" fill="url(#ink)" opacity="0.11"/>
+    <rect x="9" y="9" width="384" height="652" rx="81" fill="url(#ink)" opacity="0.25"/>
+    <rect x="11" y="11" width="380" height="648" rx="79" fill="url(#ink)" opacity="0.43"/>
+    <rect x="13" y="13" width="376" height="644" rx="77" fill="url(#ink)" opacity="0.58"/>
+    <rect x="15" y="15" width="372" height="640" rx="75" fill="url(#ink)" opacity="0.88"/>
+    <rect x="0" y="0" width="402" height="670" rx="90" fill="url(#bloom)" opacity="0.37"/>
+    <rect x="0" y="0" width="402" height="670" rx="90" fill="url(#bounce)" opacity="0.24"/>
+  </g>
+</svg>

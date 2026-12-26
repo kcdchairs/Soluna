@@ -1,0 +1,92 @@
+{
+  "fill": {
+    "automatic-gradient": "extended-srgb:0.956,0.977,1.0,1.0"
+  },
+  "groups": [
+    {
+      "name": "Dawn",
+      "layers": [
+        {
+          "name": "Dawn",
+          "image-name": "Dawn.svg",
+          "glass": true,
+          "opacity": 0.93
+        }
+      ],
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.275
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.69
+      }
+    },
+    {
+      "name": "Daylight",
+      "layers": [
+        {
+          "name": "Daylight",
+          "image-name": "Daylight.svg",
+          "glass": true,
+          "opacity": 0.89
+        }
+      ],
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.275
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.69
+      }
+    },
+    {
+      "name": "Dusk",
+      "layers": [
+        {
+          "name": "Dusk",
+          "image-name": "Dusk.svg",
+          "glass": true,
+          "opacity": 0.97
+        }
+      ],
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.275
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.69
+      }
+    },
+    {
+      "name": "Atmosphere",
+      "layers": [
+        {
+          "name": "Atmosphere",
+          "image-name": "Atmosphere.svg",
+          "glass": false,
+          "opacity-specializations": [
+            {
+              "appearance": "dark",
+              "value": 0.5
+            },
+            {
+              "value": 0.066
+            }
+          ]
+        }
+      ],
+      "specular": false
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}

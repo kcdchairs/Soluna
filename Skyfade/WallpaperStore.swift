@@ -6,6 +6,7 @@ struct WallpaperStore {
     var initial: URL { url.appendingPathExtension("soluna.bak") }
     var manual: URL { url.appendingPathExtension("soluna.manual") }
     var undo: URL { url.appendingPathExtension("soluna.undo") }
+    private let imageProvider = "com.apple.wallpaper.choice.image"
     private let provider = "com.apple.wallpaper.choice.aerials"
 
     private func visit(_ root: inout Node, top: Bool = true, _ action: (inout Node) -> Void) {
@@ -83,7 +84,7 @@ struct WallpaperStore {
         try? FileManager.default.removeItem(at:pending)
     }
 
-    private func install(_ data: Data, replacing before: Data, reload: () throws -> Void,
+    private func install(_ data: Data, replacing before: Data, rollback: Data? = nil, reload: () throws -> Void,
                          finish: () throws -> Void = {}) throws {
         guard try Data(contentsOf:url) == before else { throw CocoaError(.fileWriteFileExists) }
         try data.write(to:url, options:.atomic)
@@ -93,7 +94,7 @@ struct WallpaperStore {
         } catch {
             // Only roll back our own write, never a concurrent edit by System Settings.
             if try Data(contentsOf:url) == data {
-                try before.write(to:url, options:.atomic)
+                try (rollback ?? before).write(to:url, options:.atomic)
                 try? reload()
             }
             throw error
@@ -101,31 +102,93 @@ struct WallpaperStore {
     }
 
     func apply(_ id: String, reload: () throws -> Void = {}) throws -> Bool {
+        try applyChoice(provider, configuration:["assetID":id], reload:reload)
+    }
+
+    func applyPhoto(_ photo: URL, register: (() throws -> Void)? = nil, reload: () throws -> Void = {}) throws -> Bool {
+        guard FileManager.default.isReadableFile(atPath:photo.path) else { throw PhotoError("找不到图片，请重新导入。") }
+        let config: Node = ["type":"imageFile","url":["relative":photo.absoluteString]]
+        return try applyChoice(imageProvider, configuration:config, register:register, reload:reload)
+    }
+
+    private func applyChoice(_ kind: String, configuration: Node, register: (() throws -> Void)? = nil, reload: () throws -> Void) throws -> Bool {
         let before = try Data(contentsOf:url)
-        var root = try decode(before)
-        let config = try PropertyListSerialization.data(fromPropertyList:["assetID":id], format:.binary, options:0)
+        let original = try decode(before)
+        var root = original
+        let config = try PropertyListSerialization.data(fromPropertyList:configuration, format:.binary, options:0)
         let now = Date()
+        func matches(_ choice: Node) -> Bool {
+            guard choice["Provider"] as? String == kind, let data = choice["Configuration"] as? Data,
+                  let actual = try? PropertyListSerialization.propertyList(from:data, format:nil) as? NSDictionary
+            else { return false }
+            return actual.isEqual(to:configuration)
+        }
         var modified = false
-        visit(&root) { node in
-            guard asset(node) != id, var content = node["Content"] as? Node,
+        func update(_ node: inout Node) {
+            guard var content = node["Content"] as? Node,
                   var choices = content["Choices"] as? [Node], !choices.isEmpty else { return }
-            choices[0]["Provider"] = provider
+            let photo = kind == imageProvider
+            if (!photo || choices.count == 1), matches(choices[0]) { return }
+            choices[0]["Provider"] = kind
             choices[0]["Configuration"] = config
             choices[0]["Files"] = [String]()
+            if photo {
+                choices = [choices[0]]
+                content["Shuffle"] = "$null"
+            }
             content["Choices"] = choices
             node["Content"] = content
             node["LastSet"] = now
             node["LastUse"] = now
             modified = true
         }
-        guard modified else { return false }
+        // Keep the existing Linked or Desktop/Idle layout, including the login fallback.
+        visit(&root, update)
+        if var fallback = root["SystemDefault"] as? Node {
+            visit(&fallback, top:false, update)
+            root["SystemDefault"] = fallback
+        }
+        guard modified || register != nil else { return false }
         if FileManager.default.fileExists(atPath: initial.path) {
             _ = try decode(Data(contentsOf:initial))
         } else {
             try verifiedCopy(before, to:initial)
         }
-        let result = try PropertyListSerialization.data(fromPropertyList:root, format:.binary, options:0)
-        try install(result, replacing:before, reload:reload)
+        var expected = before
+        if let register {
+            guard try Data(contentsOf:url) == before else { throw CocoaError(.fileWriteFileExists) }
+            try register()
+            // WallpaperAgent persists the native selection asynchronously, often after 500 ms.
+            let deadline = ProcessInfo.processInfo.systemUptime + 2
+            repeat {
+                expected = try Data(contentsOf:url)
+                if expected != before { break }
+                Thread.sleep(forTimeInterval:0.025)
+            } while ProcessInfo.processInfo.systemUptime < deadline
+            if expected != before {
+                var native = try decode(expected)
+                var registered: Node?
+                visit(&native) { node in
+                    if let content = node["Content"] as? Node,
+                       let choice = (content["Choices"] as? [Node])?.first, matches(choice) {
+                        registered = content
+                    }
+                }
+                guard let content = registered else { throw CocoaError(.fileWriteFileExists) }
+                // Settings identifies the registered choice by its original bytes, including key order.
+                func adopt(_ node: inout Node) {
+                    guard node["Content"] is Node else { return }
+                    node["Content"] = content
+                }
+                visit(&root, adopt)
+                if var fallback = root["SystemDefault"] as? Node {
+                    visit(&fallback, top:false, adopt)
+                    root["SystemDefault"] = fallback
+                }
+            }
+        }
+        let result = (root as NSDictionary).isEqual(to:original) ? before : try PropertyListSerialization.data(fromPropertyList:root, format:.binary, options:0)
+        try install(result, replacing:expected, rollback:before, reload:reload)
         return true
     }
 }

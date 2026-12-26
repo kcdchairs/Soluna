@@ -8,12 +8,14 @@ struct TimeSlot: Codable, Identifiable {
     var minute: Int
     var endHour: Int = 0
     var endMinute: Int = 0
+    var imageExtension: String?
 }
 
 struct WallpaperCollection: Codable, Identifiable {
     var id: String
     var name: String
     var slots: [TimeSlot]
+    var mode: PhotoMode?
 }
 
 extension TimeSlot {
@@ -41,6 +43,18 @@ struct DayPlan {
 
     init(starts: [Int], custom: [TimeSlot] = []) {
         self.starts = starts
+        if custom.isEmpty, !starts.isEmpty {
+            var atMinute = [Int:Int]()
+            for i in starts.indices.reversed() { atMinute[starts[i]] = i }
+            let ordered = atMinute.keys.sorted()
+            if let first = ordered.first, first > 0, let last = ordered.last {
+                segments.append(Segment(start:0,end:first,index:atMinute[last]!))
+            }
+            for (start,end) in zip(ordered,ordered.dropFirst() + [1440]) {
+                segments.append(Segment(start:start,end:end,index:atMinute[start]!))
+            }
+            return
+        }
         if custom.contains(where: { $0.start == $0.end }) {
             issue = "开始和结束时间不能相同。"
         }
